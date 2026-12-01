@@ -33,7 +33,7 @@ _DEF = (
     ("bmi_obese", "current", "BMI ก่อนตั้งครรภ์ 30–40 กก./ม²", (), True),
     ("bmi_morbid", "current", "BMI ก่อนตั้งครรภ์ > 40 กก./ม²", (), True),
     ("rh_neg", "current", "หมู่เลือด Rh ลบ", ("10",), False),
-    ("bp_high", "current", "ความดันตัวบน > 140 หรือความดันตัวล่าง > 90 มม.ปรอท", ("13",), True),
+    ("bp_high", "current", "ความดันตัวบน > 140 และความดันตัวล่าง > 90 มม.ปรอท", (), True),
     ("twin", "current", "ตั้งครรภ์แฝด", ("7",), False),
     ("anemia", "medical", "โลหิตจาง โดย Hb < 11 g/dL หรือ Hct < 33%", (), True),
     ("dm_ht", "medical", "เป็นโรคเบาหวานหรือโรคความดันโลหิตสูง", ("14",), False),
@@ -184,9 +184,9 @@ def _calc(key, p, hits, cfg):
         return (g >= cfg.risk_gravida, True) if g else (False, False)                # 0 / ว่าง = ไม่ได้บันทึก
     if key == "bp_high":
         sbp, dbp = _bp(hits, p["anc_id"])
-        if sbp is None and dbp is None:
+        if sbp is None or dbp is None:                 # ต้องมีทั้งสองค่าถึงตัดสินได้
             return False, False
-        return (sbp is not None and sbp > cfg.risk_sbp) or (dbp is not None and dbp > cfg.risk_dbp), True       # มากกว่า 140/90 (ไม่รวม 140/90 พอดี)
+        return sbp > cfg.risk_sbp and dbp > cfg.risk_dbp, True     # เกินทั้งตัวบนและตัวล่าง (ไม่รวม 140/90 พอดี)
     if key == "anemia":
         hct = hits.get("hct1", {}).get(p["anc_id"])
         return (hct < cfg.risk_hct if hct is not None else False), hct is not None

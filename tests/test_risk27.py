@@ -69,12 +69,13 @@ def test_bmi_needs_height_and_weight_and_ignores_implausible_values():
     assert item(res, "bmi_low")["known"] == 1 and item(res, "bmi_over")["known"] == 1
 
 
-def test_blood_pressure_must_be_greater_than_140_or_90():
-    # มากกว่า 140/90 เท่านั้น: 140/90 พอดีไม่นับ · ตัวบนหรือตัวล่างอย่างใดอย่างหนึ่งเกินก็นับ
-    bp = {1: (141, 80), 2: (120, 91), 3: (140, 90), 4: (139, 89), 5: (None, None), 6: (400, 20)}
-    res = risk27.summarize([preg(i) for i in range(1, 7)], hits(bp=bp), CFG)
+def test_blood_pressure_must_exceed_both_140_and_90():
+    # ต้องเกินทั้งตัวบน (> 140) และตัวล่าง (> 90) · ค่าพอดี หรือเกินแค่ตัวเดียว ไม่นับ
+    bp = {1: (141, 91), 2: (150, 90), 3: (140, 95), 4: (120, 91), 5: (139, 89), 6: (None, None), 7: (400, 20), 8: (160, None)}
+    res = risk27.summarize([preg(i) for i in range(1, 9)], hits(bp=bp), CFG)
     b = item(res, "bp_high")
-    assert b["n"] == 2 and b["known"] == 4                           # 400/20 เป็นค่าที่เป็นไปไม่ได้ ไม่นับ
+    assert b["n"] == 1 and b["known"] == 5                           # มีครบสองค่าที่เป็นไปได้ 1–5 · 400/20 และตัวเดียวถือว่าไม่ทราบ
+    assert risk27.item_sources(next(it for it in risk27.ITEMS if it["key"] == "bp_high"), preg(1), hits(bp=bp), CFG)[0] == {"C"}
 
 
 def test_anemia_from_first_hct_or_low_hb_lab():
@@ -94,13 +95,13 @@ def test_rh_negative_from_form_or_lab_or_text():
 
 
 def test_form_items_map_into_the_new_27_items():
-    form = {1: {"1"}, 2: {"3"}, 3: {"4"}, 4: {"5"}, 5: {"2"}, 6: {"12"}, 7: {"6"}, 8: {"13"}, 9: {"14"}, 10: {"17"},
-            11: {"15"}, 12: {"16"}, 13: {"18"}}
+    form = {1: {"1"}, 2: {"3"}, 3: {"4"}, 4: {"5"}, 5: {"2"}, 6: {"12"}, 7: {"6"}, 8: {"14"}, 9: {"17"},
+            10: {"15"}, 11: {"16"}, 12: {"18"}}
     res = risk27.summarize([preg(i) for i in form], hits(form=form), CFG)
     expected = {"fetal_death": 1, "prev_bw": 2, "pih_family": 1, "abortion": 1, "uterus_cervix": 1, "prev_cs": 1,
-                "bp_high": 1, "dm_ht": 1, "substance": 1, "kidney": 1, "heart": 1, "other": 1}
+                "dm_ht": 1, "substance": 1, "kidney": 1, "heart": 1, "other": 1}
     assert {k: item(res, k)["n"] for k in expected} == expected      # prev_bw นับครรภ์ละครั้ง แม้ติ๊ก 3 หรือ 4 ต่างราย = 2 ราย
-    assert res["any"]["num"] == 13
+    assert res["any"]["num"] == 12
 
 
 def test_sources_are_combined_without_double_counting():
