@@ -420,7 +420,7 @@
             <tr class="rh"><td></td><td></td><td class="n">รวม</td><td class="p"></td>
               <td class="n" title="หญิงไทย {{ r.den_th }} ราย">ไทย</td><td class="n" title="ต่างชาติ {{ r.den_fr }} ราย">ต่างชาติ</td><td></td></tr>
             {% for it in r["items"] if it.group == gkey %}
-            <tr><td class="no">{{ it.num }}</td><td>{{ it.label }}
+            <tr><td class="no">{{ it.no }}</td><td>{{ it.label }}
                 {% if it.known < r.den %}<small title="มีข้อมูลพอคำนวณ">({{ it.known }}/{{ r.den }} ราย มีข้อมูล)</small>{% endif %}</td>
               <td class="n">{{ L('r27_' ~ it.key, it.n, only='in') }}</td><td class="p">{{ fmt(it.pct) }}{{ '%' if it.pct is not none }}</td>
               <td class="n">{{ L('r27_' ~ it.key, it.n_th, only='in', nat='th') }}</td>

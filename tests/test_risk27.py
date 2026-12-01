@@ -20,11 +20,13 @@ def item(res, key):
 
 
 def test_there_are_27_items_in_four_groups_numbered_like_the_2570_sheet():
-    assert len(risk27.ITEMS) == 27
+    assert len(risk27.ITEMS) == 28                                   # 27 ข้อ โดยข้อ 13 แตกเป็น 13.1 / 13.2
+    assert len({i["num"] for i in risk27.ITEMS}) == 27
+    assert [i["no"] for i in risk27.ITEMS if i["num"] in (12, 13, 14)] == ["12", "13.1", "13.2", "14"]
     assert [g for g, _ in risk27.GROUPS] == ["past", "obstetric", "current", "medical"]
     assert {i["group"] for i in risk27.ITEMS} == {g for g, _ in risk27.GROUPS}
     sizes = [sum(1 for i in risk27.ITEMS if i["group"] == g) for g, _ in risk27.GROUPS]
-    assert sizes == [4, 6, 8, 9]                                    # ข้อ 1–4 · 5–10 · 11–18 · 19–27
+    assert sizes == [4, 6, 9, 9]                                    # ข้อ 1–4 · 5–10 · 11–18 · 19–27
     assert [i["num"] for i in risk27.ITEMS if i["key"] in ("gravida5", "age_lt17", "anemia", "other")] == [5, 11, 19, 27]
     assert risk27.EXTRAS == ()                                       # ไม่มีข้อนอกเหนือจาก 27 ข้อของเอกสาร
 
@@ -54,23 +56,25 @@ def test_bmi_bands_follow_the_2570_sheet():
     def got(key):
         return {i for i in body if risk27.item_sources(next(it for it in risk27.ITEMS if it["key"] == key),
                                                        preg(i), hits(body=body), CFG)[0]}
-    assert got("bmi_abn") == {1, 3, 4}                               # < 18.5 หรือ 23–29.9
+    assert got("bmi_low") == {1}                                     # 13.1: < 18.5
+    assert got("bmi_over") == {3, 4}                                 # 13.2: 23–29.9
     assert got("bmi_obese") == {5, 6}                                # 30–40
     assert got("bmi_morbid") == {7}                                  # > 40
-    assert item(res, "bmi_abn")["n"] == 3 and item(res, "bmi_morbid")["n"] == 1
+    assert item(res, "bmi_low")["n"] == 1 and item(res, "bmi_over")["n"] == 2 and item(res, "bmi_morbid")["n"] == 1
 
 
 def test_bmi_needs_height_and_weight_and_ignores_implausible_values():
     body = {1: (None, None), 2: (16, 900), 3: (160, 60)}
     res = risk27.summarize([preg(i) for i in body], hits(body=body), CFG)
-    assert item(res, "bmi_abn")["known"] == 1
+    assert item(res, "bmi_low")["known"] == 1 and item(res, "bmi_over")["known"] == 1
 
 
-def test_blood_pressure_from_first_visit_either_number():
-    bp = {1: (140, 80), 2: (120, 90), 3: (139, 89), 4: (None, None), 5: (400, 20)}
-    res = risk27.summarize([preg(i) for i in range(1, 6)], hits(bp=bp), CFG)
+def test_blood_pressure_must_be_greater_than_140_or_90():
+    # มากกว่า 140/90 เท่านั้น: 140/90 พอดีไม่นับ · ตัวบนหรือตัวล่างอย่างใดอย่างหนึ่งเกินก็นับ
+    bp = {1: (141, 80), 2: (120, 91), 3: (140, 90), 4: (139, 89), 5: (None, None), 6: (400, 20)}
+    res = risk27.summarize([preg(i) for i in range(1, 7)], hits(bp=bp), CFG)
     b = item(res, "bp_high")
-    assert b["n"] == 2 and b["known"] == 3                           # 400/20 เป็นค่าที่เป็นไปไม่ได้ ไม่นับ
+    assert b["n"] == 2 and b["known"] == 4                           # 400/20 เป็นค่าที่เป็นไปไม่ได้ ไม่นับ
 
 
 def test_anemia_from_first_hct_or_low_hb_lab():

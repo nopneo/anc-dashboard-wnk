@@ -217,7 +217,7 @@ def test_audit_outcome_codes(monkeypatch, data):
 def test_audit_lists_the_27_risk_items_with_counts(monkeypatch, data):
     monkeypatch.setattr(check, "fetch", Router({}))
     r = _item(check.audit(D1, D2, CFG, None), "risk27")
-    assert len(r["found"]) == 27
+    assert len(r["found"]) == 28 and [f["code"] for f in r["found"]][12:14] == ["ข้อ 13.1", "ข้อ 13.2"]   # ข้อ 13 แยกเป็น 13.1 / 13.2
     twin = next(f for f in r["found"] if "ครรภ์แฝด" in f["name"])
     assert twin["n"] == 1 and "ฟอร์ม 1" in twin["name"] and "Dx 1" in twin["name"]
     assert "ANC_RISK_TEXT" in r["env"] and "ตัดประโยคปฏิเสธ" in r["hint"]

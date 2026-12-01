@@ -28,11 +28,12 @@ _DEF = (
     ("prev_anomaly", "obstetric", "เคยคลอดทารกที่มีโครโมโซมผิดปกติหรือพิการแต่กำเนิด หรือมีโรคทางพันธุกรรมในครอบครัว", (), False),
     ("age_lt17", "current", "อายุ < 17 ปี ณ วันกำหนดคลอด", (), True),
     ("age_ge35", "current", "อายุ ≥ 35 ปี ณ วันกำหนดคลอด", (), True),
-    ("bmi_abn", "current", "BMI ก่อนตั้งครรภ์ < 18.5 หรือ 23–29.9 กก./ม²", (), True),
+    ("bmi_low", "current", "BMI ก่อนตั้งครรภ์ < 18.5 กก./ม²", (), True),
+    ("bmi_over", "current", "BMI ก่อนตั้งครรภ์ 23–29.9 กก./ม²", (), True),
     ("bmi_obese", "current", "BMI ก่อนตั้งครรภ์ 30–40 กก./ม²", (), True),
     ("bmi_morbid", "current", "BMI ก่อนตั้งครรภ์ > 40 กก./ม²", (), True),
     ("rh_neg", "current", "หมู่เลือด Rh ลบ", ("10",), False),
-    ("bp_high", "current", "ความดันตัวบน ≥ 140 หรือความดันตัวล่าง ≥ 90 มม.ปรอท", ("13",), True),
+    ("bp_high", "current", "ความดันตัวบน > 140 หรือความดันตัวล่าง > 90 มม.ปรอท", ("13",), True),
     ("twin", "current", "ตั้งครรภ์แฝด", ("7",), False),
     ("anemia", "medical", "โลหิตจาง โดย Hb < 11 g/dL หรือ Hct < 33%", (), True),
     ("dm_ht", "medical", "เป็นโรคเบาหวานหรือโรคความดันโลหิตสูง", ("14",), False),
@@ -44,8 +45,22 @@ _DEF = (
     ("sle_aps", "medical", "เป็นโรค SLE หรือกลุ่มอาการแอนติฟอสโฟลิพิด (APS)", (), False),
     ("other", "medical", "มีโรคอื่น ๆ", ("18",), False),
 )
-ITEMS = tuple({"num": n, "key": k, "group": g, "label": lab, "form": f, "calc": c}
-              for n, (k, g, lab, f, c) in enumerate(_DEF, 1))
+#: ข้อที่แตกเป็นข้อย่อยของเลขข้อเดียวกันในเอกสาร (13 → 13.1 BMI < 18.5 · 13.2 BMI 23–29.9)
+_SUB = {"bmi_low": 1, "bmi_over": 2}
+
+
+def _build_items():
+    out, n = [], 0
+    for k, g, lab, f, c in _DEF:
+        sub = _SUB.get(k)
+        if sub != 2:
+            n += 1                                     # ข้อย่อยที่ 2 ใช้เลขเดียวกับข้อย่อยที่ 1
+        out.append({"num": n, "no": f"{n}.{sub}" if sub else str(n), "key": k, "group": g, "label": lab,
+                    "form": f, "calc": c})
+    return tuple(out)
+
+
+ITEMS = _build_items()
 
 #: ข้อของฟอร์ม HOSxP ที่ไม่ตรงกับ 27 ข้อ — นับเข้า "มีความเสี่ยงอย่างน้อย 1 ข้อ" เท่านั้น
 #: เอกสาร 2570 จับคู่ฟอร์มเดิม 18 ข้อเข้า 27 ข้อครบแล้ว (ยกเว้น "เลือดออกทางช่องคลอด" ที่เอกสารใหม่ไม่มี จึงไม่นับ)
@@ -171,7 +186,7 @@ def _calc(key, p, hits, cfg):
         sbp, dbp = _bp(hits, p["anc_id"])
         if sbp is None and dbp is None:
             return False, False
-        return (sbp is not None and sbp >= cfg.risk_sbp) or (dbp is not None and dbp >= cfg.risk_dbp), True
+        return (sbp is not None and sbp > cfg.risk_sbp) or (dbp is not None and dbp > cfg.risk_dbp), True       # มากกว่า 140/90 (ไม่รวม 140/90 พอดี)
     if key == "anemia":
         hct = hits.get("hct1", {}).get(p["anc_id"])
         return (hct < cfg.risk_hct if hct is not None else False), hct is not None
@@ -179,8 +194,10 @@ def _calc(key, p, hits, cfg):
     if h is None or w is None:
         return False, False
     bmi = w / (h / 100) ** 2
-    if key == "bmi_abn":
-        return bmi < cfg.risk_bmi_low or cfg.risk_bmi_over <= bmi < cfg.risk_bmi_obese, True
+    if key == "bmi_low":
+        return bmi < cfg.risk_bmi_low, True
+    if key == "bmi_over":
+        return cfg.risk_bmi_over <= bmi < cfg.risk_bmi_obese, True
     if key == "bmi_obese":
         return cfg.risk_bmi_obese <= bmi <= cfg.risk_bmi_morbid, True
     return bmi > cfg.risk_bmi_morbid, True                                            # bmi_morbid
@@ -269,6 +286,6 @@ def summarize(pregs, hits, cfg):
     for gkey, glabel in GROUPS:
         keys = {it["key"] for it in ITEMS if it["group"] == gkey}
         groups.append({"key": gkey, "label": glabel, **tally({i for i, ks in flagged.items() if ks & keys})})
-    top = sorted((x for x in items if x["n"]), key=lambda x: (-x["n"], x["num"]))[:10]
+    top = sorted((x for x in items if x["n"]), key=lambda x: (-x["n"], x["no"].count("."), x["num"], x["no"]))[:10]
     return {"den": den, "den_th": den_th, "den_fr": den - den_th, "items": items, "extras": extras,
             "groups": groups, "top": top, "any": tally(set(flagged))}
