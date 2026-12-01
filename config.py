@@ -84,9 +84,16 @@ class Config:
     #: คัดกรองครรภ์เสี่ยง 27 ข้อ (risk27.py): เกณฑ์ · รหัส Dx ต่อข้อ · regex คำค้น HPI/PMH ต่อข้อ
     risk_age_low: int = 17
     risk_age_high: int = 35
-    risk_height_cm: int = 145
     risk_bmi_low: float = 18.5
-    risk_bmi_high: float = 25
+    risk_bmi_over: float = 23
+    risk_bmi_obese: float = 30
+    risk_bmi_morbid: float = 40
+    risk_sbp: int = 140
+    risk_dbp: int = 90
+    risk_gravida: int = 5
+    risk_hct: float = 33
+    risk_hb: float = 11
+    risk_labs: dict = field(default_factory=lambda: {"rh": (), "hb": ()})
     risk_dx: dict = field(default_factory=lambda: dict(risk27.DEFAULT_DX))
     risk_text: dict = field(default_factory=lambda: dict(risk27.DEFAULT_TEXT))
     postpartum_days: int = 42
@@ -163,9 +170,16 @@ def load_config(env=os.environ):
         dx_preterm=_dx(g("ANC_DX_PRETERM")) or d.dx_preterm,
         risk_age_low=int(_num(g("ANC_RISK_AGE_LOW"), d.risk_age_low)),
         risk_age_high=int(_num(g("ANC_RISK_AGE_HIGH"), d.risk_age_high)),
-        risk_height_cm=int(_num(g("ANC_RISK_HEIGHT_CM"), d.risk_height_cm)),
         risk_bmi_low=_num(g("ANC_RISK_BMI_LOW"), d.risk_bmi_low),
-        risk_bmi_high=_num(g("ANC_RISK_BMI_HIGH"), d.risk_bmi_high),
+        risk_bmi_over=_num(g("ANC_RISK_BMI_OVER"), d.risk_bmi_over),
+        risk_bmi_obese=_num(g("ANC_RISK_BMI_OBESE"), d.risk_bmi_obese),
+        risk_bmi_morbid=_num(g("ANC_RISK_BMI_MORBID"), d.risk_bmi_morbid),
+        risk_sbp=int(_num(g("ANC_RISK_SBP"), d.risk_sbp)),
+        risk_dbp=int(_num(g("ANC_RISK_DBP"), d.risk_dbp)),
+        risk_gravida=int(_num(g("ANC_RISK_GRAVIDA"), d.risk_gravida)),
+        risk_hct=_num(g("ANC_RISK_HCT"), d.risk_hct),
+        risk_hb=_num(g("ANC_RISK_HB"), d.risk_hb),
+        risk_labs={"rh": _list(g("ANC_RISK_RH_LABS")), "hb": _list(g("ANC_RISK_HB_LABS"))},
         risk_dx={k: _dx(g(f"ANC_RISK_DX_{k.upper()}")) or v for k, v in risk27.DEFAULT_DX.items()},
         risk_text={k: (g(f"ANC_RISK_TEXT_{k.upper()}") or "").strip() or v for k, v in risk27.DEFAULT_TEXT.items()},
         postpartum_days=int(_num(g("ANC_POSTPARTUM_DAYS"), d.postpartum_days)),

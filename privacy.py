@@ -20,7 +20,7 @@ from datetime import date
 MIN_CELL = max(int(os.getenv("ANC_PUBLIC_MIN_CELL", "5") or 0), 0)
 
 #: ความเสี่ยงใน 27 ข้อ / ฟอร์มเพิ่มเติมที่เป็นข้อมูลอ่อนไหวพิเศษ
-SENSITIVE_RISK = {"age_lt17", "infection", "neuro_psych", "extra_17"}
+SENSITIVE_RISK = {"age_lt17", "other", "psych", "substance"}
 
 #: ช่องที่ซ่อนทั้งหมด (ตัวหารน้อย) — แสดงแบบเดียวกับค่าว่างของหน้า
 HIDDEN = "—"

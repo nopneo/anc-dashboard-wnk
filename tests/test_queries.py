@@ -275,12 +275,13 @@ def test_risk_dx_hits_uses_codes_as_parameters(fake_fetch):
 
 
 def test_risk_text_hits_and_body(fake_fetch):
-    fake_fetch.rows = [{"anc_id": "7", "height": "158.5", "bw": "52", "t_twin": "1", "t_prev_preterm": "0",
-                        "t_pre_dm": None},
-                       {"anc_id": "8", "height": "", "bw": None, "t_twin": "0"}]
+    fake_fetch.rows = [{"anc_id": "7", "height": "158.5", "bw": "52", "bp": "128/84", "t_twin": "1", "t_prev_preterm": "0",
+                        "t_dm_ht": None},
+                       {"anc_id": "8", "height": "", "bw": None, "bp": "", "t_twin": "0"}]
     got = queries.risk_text_hits(D1, D2, CFG)
     assert got["text"] == {7: {"twin"}}
     assert got["body"] == {7: (158.5, 52.0), 8: (None, None)}
+    assert got["bp"] == {7: (128.0, 84.0), 8: (None, None)}
     sql, args = fake_fetch.calls[-1]
     assert "regexp_replace" in sql and "opdscreen" in sql
     assert args["t_twin"].startswith("(?i)(") and "twin" in args["t_twin"] and "ครรภ์แฝด" not in sql
@@ -290,18 +291,55 @@ def test_risk_text_hits_and_body(fake_fetch):
 def test_risk_hits_bundles_all_sources(fake_fetch, monkeypatch):
     monkeypatch.setattr(queries, "risk_form_hits", lambda d1, d2: {1: {"7"}})
     monkeypatch.setattr(queries, "risk_dx_hits", lambda d1, d2, cfg: {1: {"O30"}})
-    monkeypatch.setattr(queries, "risk_text_hits", lambda d1, d2, cfg: {"text": {1: {"twin"}}, "body": {1: (150.0, 50.0)}})
-    assert queries.risk_hits(D1, D2, CFG) == {"form": {1: {"7"}}, "dx": {1: {"O30"}},
-                                              "text": {1: {"twin"}}, "body": {1: (150.0, 50.0)}}
+    monkeypatch.setattr(queries, "risk_text_hits", lambda d1, d2, cfg: {"text": {1: {"twin"}}, "body": {1: (150.0, 50.0)},
+                                                                         "bp": {1: (120.0, 80.0)}})
+    monkeypatch.setattr(queries, "risk_lab_hits", lambda d1, d2, cfg: {"rh_neg": {1}, "hb_low": set(), "hct1": {1: 31.0}})
+    assert queries.risk_hits(D1, D2, CFG) == {"form": {1: {"7"}}, "dx": {1: {"O30"}}, "text": {1: {"twin"}},
+                                              "body": {1: (150.0, 50.0)}, "bp": {1: (120.0, 80.0)},
+                                              "lab": {"rh_neg": {1}, "hb_low": set()}, "hct1": {1: 31.0}}
 
 
 def test_risk_text_searches_the_field_that_fits_each_group(fake_fetch):
     fake_fetch.rows = []
     queries.risk_text_hits(D1, D2, CFG)
     sql, _ = fake_fetch.calls[-1]
-    assert "q.pmh_txt regexp %(t_pre_dm)s" in sql        # โรคประจำตัว: PMH เท่านั้น (HPI มีคำว่าเบาหวานจากการตรวจคัดกรอง)
-    assert "q.all_txt regexp %(t_prev_preterm)s" in sql  # ประวัติอดีต: HPI + PMH
-    assert "q.hpi_txt regexp %(t_twin)s" in sql          # ภาวะปัจจุบัน: HPI
+    assert "q.pmh_txt regexp %(t_dm_ht)s" in sql         # โรคประจำตัว: PMH เท่านั้น (HPI มีคำว่าเบาหวานจากการตรวจคัดกรอง)
+    assert "q.all_txt regexp %(t_prev_preterm)s" in sql  # ประวัติอดีต: HPI + PMH + FH
+    assert "q.all_txt regexp %(t_twin)s" in sql          # ภาวะปัจจุบัน: ทุกช่อง
+    assert "q.pf_txt regexp %(t_gdm_family)s" in sql     # เบาหวานในครอบครัว: PMH + FH (ไม่เอา HPI)
+    assert "s.fh" in sql and "s.bps" in sql              # ประวัติครอบครัว · ความดันแรกรับ
+
+
+def test_risk_lab_hits_from_lab_orders_and_registry(monkeypatch):
+    calls = []
+
+    def fetch(sql, args=None):
+        db._bind(sql, args)
+        flat = " ".join(sql.split())
+        calls.append((flat, args))
+        if "from lab_items" in flat:
+            return [{"code": c, "name": n} for c, n in [("2", "Rh-Typing"), ("37", "Hemoglobin (HGB)"), ("38", "Hct (CBC)"),
+                                                         ("123", "Hb E")]]
+        if "join lab_order lo" in flat:
+            return [{"anc_id": "1", "d": "2026-02-01", "code": "2", "v": "Negative"},
+                    {"anc_id": "2", "d": "2026-02-01", "code": "2", "v": "Positive"},
+                    {"anc_id": "3", "d": "2026-02-01", "code": "37", "v": "10.4"},
+                    {"anc_id": "4", "d": "2026-01-05", "code": "37", "v": "12.1"},
+                    {"anc_id": "4", "d": "2026-04-01", "code": "37", "v": "9.8"},                   # ครั้งหลังต่ำ แต่ครั้งแรกปกติ ไม่นับ
+                    {"anc_id": "5", "d": "2026-02-01", "code": "37", "v": "104"},                  # หน่วยอื่น ตัดทิ้ง
+                    {"anc_id": "6", "d": "2026-03-01", "code": "38", "v": "36"},
+                    {"anc_id": "6", "d": "2026-01-10", "code": "38", "v": "31.5"},                 # เก่าสุดใช้ค่านี้
+                    {"anc_id": "7", "d": "2026-02-01", "code": "123", "v": "5"}]                   # Hb E ไม่ใช่ Hb
+        return [{"anc_id": "8", "rh": "-", "hct": "29"}, {"anc_id": "6", "rh": "+VE", "hct": "28"},
+                {"anc_id": "9", "rh": "", "hct": "ปกติ"}]
+
+    monkeypatch.setattr(queries, "fetch", fetch)
+    got = queries.risk_lab_hits(D1, D2, CFG)
+    assert got["rh_neg"] == {1, 8}
+    assert got["hb_low"] == {3}
+    assert got["hct1"] == {6: 31.5, 8: 29.0}                  # lab เก่าสุดก่อน · ช่อง Hct ใน ANC ใช้เมื่อไม่มี lab
+    lab_sql, lab_args = next(c for c in calls if "join lab_order lo" in c[0])
+    assert set(lab_args["codes"]) == {"2", "37", "38"} and "Rh-Typing" not in lab_sql
 
 
 def test_infants_carry_mother_hn(fake_fetch):

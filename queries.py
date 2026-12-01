@@ -99,7 +99,9 @@ def _nonempty(t):
 PREGNANCIES = """
 select a.person_anc_id anc_id, pt.hn,
        timestampdiff(year, coalesce(pt.birthday, pe.birthdate), a.anc_register_date) age,
-       timestampdiff(year, coalesce(pt.birthday, pe.birthdate), a.labor_date) age_labor, a.preg_no gravida,
+       timestampdiff(year, coalesce(pt.birthday, pe.birthdate), a.labor_date) age_labor,
+       timestampdiff(year, coalesce(pt.birthday, pe.birthdate),
+                     coalesce(a.edc, date_add(a.lmp, interval 280 day), a.anc_register_date)) age_edd, a.preg_no gravida,
        coalesce(nullif(pt.nationality, ''), pe.nationality) nationality, a.labour_hospcode,
        pt.chwpart, pt.amppart, pt.tmbpart, pt.moopart, v.village_code v_code,
        a.anc_register_date register_date, a.lmp, a.labor_date,
@@ -219,7 +221,7 @@ def pregnancies(d1, d2, cfg):
     for r in rows:
         aid = int(num(r["anc_id"]))
         out.append({"anc_id": aid, "hn": r.get("hn"), "age": _int_or_none(r.get("age")),
-                    "age_labor": _int_or_none(r.get("age_labor")), "gravida": _int_or_none(r.get("gravida")),
+                    "age_labor": _int_or_none(r.get("age_labor")), "age_edd": _int_or_none(r.get("age_edd")), "gravida": _int_or_none(r.get("gravida")),
                     "village": _village(r), "register_date": _date(r.get("register_date")),
                     "lmp": _date(r.get("lmp")), "labor_date": _date(r.get("labor_date")),
                     "hct_late": _float(hct_late.get(aid)) or _float(r.get("hct_anc")),
@@ -391,43 +393,99 @@ select distinct a.person_anc_id, left(y.icd10, 3), left(y.icd10, 4)
 
 
 def risk_text_hits(d1, d2, cfg):
-    """ค้นคำใน HPI/PMH (opdscreen) ของ visit ระหว่าง LMP ถึงวันคลอด หลังตัดประโยคที่ถูกปฏิเสธ
-    + ส่วนสูง/น้ำหนักของ visit แรก (ใช้แทนน้ำหนักก่อนตั้งครรภ์) → {"text": {anc_id: {key}}, "body": {anc_id: (cm, kg)}}"""
+    """ค้นคำใน HPI/PMH/FH (opdscreen) ของ visit ระหว่าง LMP ถึงวันคลอด หลังตัดประโยคที่ถูกปฏิเสธ
+    + ส่วนสูง/น้ำหนัก/ความดันของ visit แรก (ใช้แทนค่าก่อนตั้งครรภ์ / ค่าแรกรับ)
+    → {"text": {anc_id: {key}}, "body": {anc_id: (cm, kg)}, "bp": {anc_id: (ตัวบน, ตัวล่าง)}}"""
     keys = [k for k, v in cfg.risk_text.items() if v]
-    group_of = {it["key"]: it["group"] for it in risk27.ITEMS}
     args = {"d1": d1, "d2": d2, "neg": "(?i)" + risk27.NEGATION}
     flags = ""
     for k in keys:
         args[f"t_{k}"] = "(?i)(" + cfg.risk_text[k] + ")"
-        flags += f",\n       max(q.{risk27.TEXT_FIELD[group_of[k]]}_txt regexp %(t_{k})s) t_{k}"
+        flags += f",\n       max(q.{risk27.text_field(k)}_txt regexp %(t_{k})s) t_{k}"
     sql = ("""
 select q.anc_id,
        substring_index(group_concat(if(q.height > 0, q.height, null) order by q.vstdate, q.vn separator ','), ',', 1) height,
-       substring_index(group_concat(if(q.bw > 0, q.bw, null) order by q.vstdate, q.vn separator ','), ',', 1) bw"""
+       substring_index(group_concat(if(q.bw > 0, q.bw, null) order by q.vstdate, q.vn separator ','), ',', 1) bw,
+       substring_index(group_concat(if(q.bps > 0 and q.bpd > 0, concat(q.bps, '/', q.bpd), null)
+                                    order by q.vstdate, q.vn separator ','), ',', 1) bp"""
            + flags + """
-  from (select a.person_anc_id anc_id, o.vstdate, o.vn, s.height, s.bw,
-               regexp_replace(concat_ws(' ', s.hpi, s.pmh), %(neg)s, ' ') all_txt,
+  from (select a.person_anc_id anc_id, o.vstdate, o.vn, s.height, s.bw, s.bps, s.bpd,
+               regexp_replace(concat_ws(' ', s.hpi, s.pmh, s.fh), %(neg)s, ' ') all_txt,
                regexp_replace(coalesce(s.pmh, ''), %(neg)s, ' ') pmh_txt,
-               regexp_replace(coalesce(s.hpi, ''), %(neg)s, ' ') hpi_txt
+               regexp_replace(concat_ws(' ', s.pmh, s.fh), %(neg)s, ' ') pf_txt
 """ + _RISK_FROM + """
           join ovst o on o.hn = pt.hn
                and o.vstdate between coalesce(a.lmp, a.anc_register_date) and coalesce(a.labor_date, %(d2)s)
           join opdscreen s on s.vn = o.vn
          where a.anc_register_date between %(d1)s and %(d2)s) q
  group by q.anc_id""")
-    text, body = {}, {}
+    text, body, bp = {}, {}, {}
     for r in fetch(sql, args):
         i = int(num(r["anc_id"]))
         found = {k for k in keys if _flag(r.get(f"t_{k}"))}
         if found:
             text[i] = found
         body[i] = (_float(r.get("height")), _float(r.get("bw")))
-    return {"text": text, "body": body}
+        sb, _, db = str(r.get("bp") or "").partition("/")
+        bp[i] = (_float(sb), _float(db))
+    return {"text": text, "body": body, "bp": bp}
+
+
+def risk_lab_codes(cfg):
+    """รหัส lab {"rh": (...), "hb": (...)}: ตั้งใน env หรือเลือกจากชื่อใน lab_items (Rh-Typing · Hemoglobin)"""
+    out = {k: tuple(v) for k, v in cfg.risk_labs.items()}
+    if not all(out.get(k) for k in ("rh", "hb")):
+        picked = risk27.pick_labs([(r.get("code"), r.get("name"))
+                                   for r in fetch("select lab_items_code code, lab_items_name name from lab_items")])
+        out = {k: out.get(k) or picked[k] for k in ("rh", "hb")}
+    return out
+
+
+def risk_lab_hits(d1, d2, cfg):
+    """ผล lab ของครรภ์ที่ลงทะเบียนในช่วง (LMP ถึงวันคลอด) + ช่อง Rh / Hct ที่ลงในหน้า ANC
+    → {"rh_neg": {anc_id}, "hb_low": {anc_id}, "hct1": {anc_id: Hct ครั้งแรก}}
+    Rh ลบ = Rh-Typing ผลลบ / ช่อง bloodgroup_rh เป็น '-' · Hb ต่ำ = Hb ครั้งแรกของครรภ์ < ANC_RISK_HB · Hct ครั้งแรก = lab_order ที่เก่าสุด (ไม่มี = ช่อง Hct ใน person_anc)"""
+    codes = risk_lab_codes(cfg)
+    hct_codes = tuple(str(c) for c in hct_series_labs(cfg))
+    rh, first, first_hb = set(), {}, {}
+    for r in fetch("""
+select a.person_anc_id anc_id, lh.order_date d, lo.lab_items_code code, lo.lab_order_result v
+""" + _RISK_FROM + """
+  join lab_head lh on lh.hn = pt.hn
+  join lab_order lo on lo.lab_order_number = lh.lab_order_number
+ where a.anc_register_date between %(d1)s and %(d2)s and lo.lab_items_code in %(codes)s
+   and lh.order_date between coalesce(a.lmp, a.anc_register_date) and coalesce(a.labor_date, %(d2)s)""",
+                   {"d1": d1, "d2": d2, "codes": _nonempty(codes["rh"] + codes["hb"] + hct_codes)}):
+        i, code = int(num(r["anc_id"])), str(r.get("code"))
+        if code in codes["rh"] and risk27.is_rh_neg(r.get("v")):
+            rh.add(i)
+        v = _float(r.get("v"))
+        d = _date(r.get("d"))
+        if code in codes["hb"] and v is not None and 3 <= v <= 20 and d is not None                 and (i not in first_hb or d < first_hb[i][0]):                              # ตัดค่าหน่วยอื่น / พิมพ์ผิด
+            first_hb[i] = (d, v)
+        if code in hct_codes and v is not None and HCT_RANGE[0] <= v <= HCT_RANGE[1] and d is not None                 and (i not in first or d < first[i][0]):
+            first[i] = (d, v)
+    hb = {i for i, (_, v) in first_hb.items() if v < cfg.risk_hb}
+    hct1 = {i: v for i, (_, v) in first.items()}
+    for r in fetch("""
+select a.person_anc_id anc_id, coalesce(nullif(pt.bloodgroup_rh, ''), pe.bloodgroup_rh) rh, a.blood_hct_result hct
+""" + _RISK_FROM + """
+ where a.anc_register_date between %(d1)s and %(d2)s""", {"d1": d1, "d2": d2}):
+        i = int(num(r["anc_id"]))
+        if risk27.is_rh_neg(r.get("rh")):
+            rh.add(i)
+        v = _float(r.get("hct"))
+        if i not in hct1 and v is not None and HCT_RANGE[0] <= v <= HCT_RANGE[1]:
+            hct1[i] = v
+    return {"rh_neg": rh, "hb_low": hb, "hct1": hct1}
 
 
 def risk_hits(d1, d2, cfg):
+    """หลักฐานรายครรภ์ของ 27 ข้อ (ครรภ์ที่ลงทะเบียนในช่วง) — ผลเป็นจำนวนนับเท่านั้น"""
     t = risk_text_hits(d1, d2, cfg)
-    return {"form": risk_form_hits(d1, d2), "dx": risk_dx_hits(d1, d2, cfg), "text": t["text"], "body": t["body"]}
+    lab = risk_lab_hits(d1, d2, cfg)
+    return {"form": risk_form_hits(d1, d2), "dx": risk_dx_hits(d1, d2, cfg), "text": t["text"], "body": t["body"],
+            "bp": t["bp"], "lab": {"rh_neg": lab["rh_neg"], "hb_low": lab["hb_low"]}, "hct1": lab["hct1"]}
 
 
 #: ค่า Hct (%) ที่เป็นไปได้ — ตัดเกรด / พิมพ์ผิดออก

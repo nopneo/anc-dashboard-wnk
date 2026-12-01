@@ -336,17 +336,18 @@ select left(icd10, 3) code, '' name, count(*) n from iptdiag y join ipt on ipt.a
 
 def _risk27(new, d1, d2, cfg):
     res = risk27.summarize(new, queries.risk_hits(d1, d2, cfg), cfg)
-    names = {"F": "ฟอร์ม", "C": "คำนวณ", "D": "Dx", "T": "HPI/PMH"}
+    names = {"F": "ฟอร์ม", "C": "คำนวณ", "L": "lab", "D": "Dx", "T": "HPI/PMH/FH"}
     found = [{"code": f"ข้อ {it['num']}", "n": it["n"],
               "name": it["label"] + " · " + (" ".join(f"{names[s]} {n}" for s, n in it["by_source"].items()) or "ไม่พบ")}
              for it in res["items"]]
-    cx = [it for it in res["items"] if it["key"] in ("height_lt145", "bmi_low")]
+    cx = {it["key"]: it for it in res["items"] if it["key"] in ("bmi_abn", "bp_high", "anemia")}
     hint = (f"ครรภ์รายใหม่ {res['den']} ราย · เข้าอย่างน้อย 1 ข้อ {res['any']['num']} ราย · "
-            f"มีส่วนสูง/น้ำหนักพอคำนวณ BMI {cx[-1]['known'] if cx else 0} ราย · "
-            "คำค้น HPI/PMH ตัดประโยคปฏิเสธออกก่อน จึงเป็นค่าประมาณ — ตรวจรายข้อว่ารหัส/คำค้นตรงกับการบันทึกของ รพ. นี้")
-    return _item("risk27", "คัดกรองครรภ์เสี่ยง 27 ข้อ: ฟอร์ม · Dx · คำค้น HPI/PMH · ส่วนสูง/BMI",
-                 "risk27.py: รหัส Dx และ regex ต่อข้อ · เกณฑ์อายุ/ส่วนสูง/BMI", found, "ok",
-                 "ANC_RISK_DX_<ข้อ> · ANC_RISK_TEXT_<ข้อ> · ANC_RISK_AGE_LOW/HIGH · ANC_RISK_HEIGHT_CM · ANC_RISK_BMI_LOW/HIGH",
+            f"มีส่วนสูง/น้ำหนักพอคำนวณ BMI {cx['bmi_abn']['known'] if cx else 0} ราย · "
+            f"มีความดันแรกรับ {cx['bp_high']['known'] if cx else 0} ราย · มี Hct แรก {cx['anemia']['known'] if cx else 0} ราย · "
+            "คำค้น HPI/PMH/FH ตัดประโยคปฏิเสธออกก่อน จึงเป็นค่าประมาณ — ตรวจรายข้อว่ารหัส/คำค้นตรงกับการบันทึกของ รพ. นี้")
+    return _item("risk27", "คัดกรองครรภ์เสี่ยง 27 ข้อ (ฉบับ 2570): ฟอร์ม · Dx · lab · คำค้น HPI/PMH/FH · BMI/ความดัน/Hct",
+                 "risk27.py: รหัส Dx และ regex ต่อข้อ · เกณฑ์อายุ ณ วันกำหนดคลอด / ครรภ์ที่ / BMI / ความดัน / Hct / Hb", found, "ok",
+                 "ANC_RISK_DX_<ข้อ> · ANC_RISK_TEXT_<ข้อ> · ANC_RISK_AGE_LOW/HIGH · ANC_RISK_BMI_LOW/OVER/OBESE/MORBID · ANC_RISK_SBP/DBP · ANC_RISK_GRAVIDA · ANC_RISK_HCT/HB · ANC_RISK_RH_LABS/HB_LABS",
                  hint)
 
 

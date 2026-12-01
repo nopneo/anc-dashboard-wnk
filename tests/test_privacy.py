@@ -132,3 +132,9 @@ def test_disabled_with_zero(monkeypatch, client, one_case):
     monkeypatch.setattr(privacy, "MIN_CELL", 0)
     d = _json(client, "d1=2026-02-03&d2=2026-02-03&scope=all", PUBLIC)
     assert d["d1"] == "2026-02-03" and _hiv(d)["pos"]["num"] == 1
+
+
+def test_sensitive_risk_keys_exist_in_the_current_27_items():
+    import risk27
+    assert privacy.SENSITIVE_RISK <= {it["key"] for it in risk27.ITEMS}   # เปลี่ยนชื่อข้อแล้วต้องไม่ทำให้การซ่อนหลุด
+    assert {"age_lt17", "psych", "substance", "other"} == privacy.SENSITIVE_RISK
