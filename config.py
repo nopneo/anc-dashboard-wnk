@@ -117,6 +117,9 @@ class Config:
     thai_nationality: str = "99"
     #: บันทึกวันคลอดน้อยกว่านี้ (% ของครรภ์ที่ครบกำหนดแล้ว) → ขึ้นเตือนบนแดชบอร์ด
     labor_warn_pct: float = 80
+    #: ติดตามช่วงนัด (due.py): เหลือ ≤ กี่วันของช่วง GA = ใกล้หมดช่วง · รหัสแผนกห้องฝากครรภ์ใน oapp (ว่าง = ไม่ดูนัด)
+    due_days: int = 14
+    appt_depcodes: tuple = ("036",)
     data_audited: bool = False
     cache_seconds: int = 600
 
@@ -200,6 +203,8 @@ def load_config(env=os.environ):
         hospcode=(g("ANC_HOSPCODE") or d.hospcode).strip(),
         thai_nationality=(g("ANC_THAI_NATIONALITY") or d.thai_nationality).strip(),
         labor_warn_pct=_num(g("ANC_LABOR_WARN_PCT"), d.labor_warn_pct),
+        due_days=max(1, int(_num(g("ANC_DUE_DAYS"), d.due_days))),
+        appt_depcodes=_list(g("ANC_APPT_DEPCODES")) if g("ANC_APPT_DEPCODES") is not None else d.appt_depcodes,
         data_audited=g("ANC_DATA_AUDITED", "0").strip() == "1",
         cache_seconds=int(_num(g("ANC_CACHE_SECONDS"), d.cache_seconds)),
     )

@@ -64,6 +64,8 @@
     </div>
   </header>
 
+  {% set active = 'dash' %}{% include '_tabs.html' %}
+
   <!-- ============================================================ filters -->
   <div class="filters">
     <span class="period">ช่วงข้อมูล <b>{{ d.period_label }}</b> · ตัวหาร{{ d.scope_label }}{% if d.nat %} · <b class="natflag">เฉพาะ{{ d.nat_label }}</b>{% endif %} · HOSxP (อ่านอย่างเดียว)

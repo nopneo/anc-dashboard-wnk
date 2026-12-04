@@ -280,3 +280,14 @@ table.list-t tr[data-miss] td { background: #fff5f5; }
   .donut { flex-direction: column; align-items: stretch; }
   .donut svg { align-self: center; }
 }
+
+/* ------------------------------------------------------------ แท็บหลัก */
+.tabs { display: flex; gap: 8px; font-family: 'Kanit'; }
+.tabs .tab {
+  padding: 8px 20px; border-radius: 12px 12px 0 0; background: #e8f0ff; color: var(--navy); text-decoration: none;
+  font-weight: 500; font-size: 16px; border-bottom: 3px solid transparent;
+}
+.tabs .tab.on { background: #fff; color: var(--blue); border-bottom-color: var(--blue); box-shadow: var(--shadow); }
+.due-kpis { grid-template-columns: repeat(5, 1fr); }
+.due-kpis .v.two { font-size: 28px; white-space: nowrap; }
+@media (max-width: 900px) { .due-kpis { grid-template-columns: repeat(2, 1fr); } }

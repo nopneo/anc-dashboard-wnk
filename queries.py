@@ -159,7 +159,7 @@ select a.person_anc_id anc_id, pt.hn,
         or exists (select 1 from iptdiag y join ipt on ipt.an = y.an where ipt.hn = pt.hn
                 and (left(y.icd10, 3) in %(pre)s or left(y.icd10, 4) in %(pre)s)
                 and ipt.dchdate between coalesce(a.lmp, a.anc_register_date) and coalesce(a.labor_date + interval 42 day, %(d2)s))) cx_preterm,
-       case when pe.death = 'Y' then pe.death_date end death_date,
+       case when pe.death = 'Y' then pe.death_date end death_date, coalesce(a.discharge, 'N') discharge,
        lh.name labour_place
   from person_anc a
   join person pe on pe.person_id = a.person_id
@@ -234,7 +234,8 @@ def pregnancies(d1, d2, cfg):
                     "has_risk": aid in risk_cls or _flag(r.get("has_risk")), "cx_htn": _flag(r.get("cx_htn")),
                     "cx_gdm": _flag(r.get("cx_gdm")), "cx_pph": _flag(r.get("cx_pph")),
                     "cx_preterm": _flag(r.get("cx_preterm")), "death_date": _date(r.get("death_date")),
-                    "labour_place": r.get("labour_place") or None})
+                    "labour_place": r.get("labour_place") or None,
+                    "discharged": str(r.get("discharge") or "").strip().upper() == "Y"})
     return out
 
 
@@ -647,4 +648,26 @@ def names(hns):
             moo = str(r.get("moopart") or "").strip()
             addr = " ".join(x for x in ((r.get("addrpart") or "").strip(), f"ม.{int(moo)}" if moo.isdigit() else "") if x)
             out[r["hn"]] = {"name": name.strip(), "addr": addr}
+    return out
+
+
+#: นัด ANC ที่ยังไม่ถึงวัน (oapp) — ไม่นับที่ยกเลิก (oapp_status_id 4) · ตัดวันนัดที่พิมพ์ผิดไกลเกินครรภ์เดียว (ปี 5123 ฯลฯ)
+APPOINTMENTS = """
+select hn, nextdate from oapp
+ where hn in %(hns)s and depcode in %(deps)s and nextdate between %(d1)s and %(d2)s
+   and coalesce(oapp_status_id, 0) <> 4
+"""
+
+
+def appointments(hns, d1, d2, depcodes):
+    """{hn: [วันนัด]} ของแผนกฝากครรภ์ (depcodes) ระหว่าง d1–d2 · ไม่ตั้งรหัสแผนก = ไม่ดึง (ไม่รู้ว่านัดไหนเป็น ANC)"""
+    hns = sorted({h for h in hns if h})
+    out = {}
+    if not depcodes:
+        return out
+    for i in range(0, len(hns), BATCH):
+        for r in fetch(APPOINTMENTS, {"hns": tuple(hns[i:i + BATCH]), "d1": d1, "d2": d2, "deps": tuple(depcodes)}):
+            d = _date(r.get("nextdate"))
+            if d:
+                out.setdefault(r["hn"], []).append(d)
     return out

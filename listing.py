@@ -4,11 +4,13 @@
 """
 
 import re
+from datetime import timedelta
 from io import BytesIO
 
 from openpyxl import Workbook
 from openpyxl.styles import Font
 
+import due
 import metrics
 import risk27
 import ogtt
@@ -116,6 +118,41 @@ def table(m, data, cfg, pcu_map, names):
             rows.append({"cells": cells, "ok": ok, "pcu": pcu, "search": f"{w['name']} {r.get('hn') or ''}"})
     rows.sort(key=lambda r: (r["pcu"], r["search"]))
     return head, rows
+
+
+def _due_text(s, soon_days):
+    """ข้อความช่วงที่ต้องมาของเกณฑ์หนึ่ง (s = due.scheme) — ⚠ = ใกล้หมดช่วง"""
+    cur, nxt, lost = s["cur"], s["next_open"], not s["achievable"]
+    if cur:
+        warn = "⚠ " if not lost and cur["days_left"] <= soon_days else ""
+        return (f"{warn}GA {cur['label']} · ถึง {thai_date(cur['end'])} (เหลือ {cur['days_left']} วัน)"
+                f"{' · ครบเกณฑ์นี้ไม่ได้แล้ว' if lost else ''}")
+    if nxt:
+        return (f"ช่วงนี้ฝากครรภ์แล้ว · ถัดไป GA {nxt['label']} เริ่ม {thai_date(nxt['start'])}"
+                f"{' · ครบเกณฑ์นี้ไม่ได้แล้ว' if lost else ''}")
+    return "ครบเกณฑ์นี้ไม่ได้แล้ว (พลาดบางช่วง)" if lost else "ครบทุกช่วงแล้ว"
+
+
+def due_table(rows, cfg, pcu_map, names, today):
+    """(หัวตาราง, แถว) ของหน้า /due จาก due.analyze — รูปแบบแถวเดียวกับ table() (ใช้ workbook() ร่วมกัน)
+    ok = False เมื่อใกล้หมดช่วงและยังไม่มีนัดในช่วงนั้น (ไฮไลต์) · True = ใกล้หมดแต่มีนัดแล้ว · None = ไม่ใกล้หมด"""
+    head = ["ชื่อ-สกุล", "HN", "อายุ", "ที่อยู่", "รพ.สต.", "GA วันนี้ (สัปดาห์+วัน)", "กำหนดคลอด (LMP+280)",
+            "ฝากครรภ์ล่าสุด", "จำนวนครั้ง", "เกณฑ์ 5 ครั้ง: ช่วงที่ต้องมา", "เกณฑ์ 8 ครั้ง: ช่วงที่ต้องมา",
+            "นัดฝากครรภ์ที่มี", "ช่วงที่พลาดแล้ว (GA สัปดาห์)"]
+    out = []
+    for r in rows:
+        p = r["p"]
+        w = names.get(p.get("hn")) or {"name": "-", "addr": ""}
+        pcu = _pcu_name(p.get("village"), pcu_map, cfg)
+        missed = " · ".join(f"{k} ครั้ง: {', '.join(x['label'] for x in r['s' + k]['missed'])}"
+                            for k in ("5", "8") if r["s" + k]["missed"]) or "-"
+        cells = [w["name"], p.get("hn") or "-", p.get("age") if p.get("age") is not None else "-", w["addr"] or "-",
+                 pcu, r["ga"], thai_date(p["lmp"] + timedelta(days=280)), thai_date(r["last_visit"]), r["n_visits"],
+                 _due_text(r["s5"], cfg.due_days), _due_text(r["s8"], cfg.due_days),
+                 ", ".join(thai_date(d) for d in r["appts"]) or "-", missed]
+        ok = None if not r["soon"] else bool(r["soon_booked"])
+        out.append({"cells": cells, "ok": ok, "pcu": pcu, "search": f"{w['name']} {p.get('hn') or ''}"})
+    return head, out
 
 
 def _sheet_name(name, used):

@@ -32,6 +32,7 @@ from flask import (Flask, Response, abort, flash, g, redirect, render_template, 
 import check
 import db
 import drill
+import due
 import listing
 import privacy
 import render
@@ -792,6 +793,45 @@ def _list_result():
     return f, m, head, rows, pcu_names
 
 
+def _due_data(cfg, today):
+    """ครรภ์ที่ยังไม่คลอด ณ วันนี้ + การฝากครรภ์ + นัด ANC ที่ยังไม่ถึง (แคชตาม ANC_CACHE_SECONDS เหมือนส่วนอื่น)"""
+    def fetch():
+        pregs = [p for p in queries.pregnancies(today, today, cfg) if p.get("lmp") and metrics.pregnant_on(p, today)]
+        visits = queries.visits([p["anc_id"] for p in pregs])
+        appts = queries.appointments([p.get("hn") for p in pregs], today, today + timedelta(days=metrics.MAX_PREG_DAYS),
+                                     cfg.appt_depcodes)
+        return pregs, visits, appts
+    return _memo("due", today, today, cfg, fetch)
+
+
+def _due_result():
+    """ตัวกรองของหน้า /due (ตามสิทธิ์ผู้ใช้) → (ตัวกรอง, สรุป, หัวตาราง, แถว, ชื่อ รพ.สต.) ใช้ทั้งหน้าและ Excel"""
+    a = request.args
+    today = date.today()
+    cfg = load_config()
+    key = a.get("f") if a.get("f") in due.FILTERS else "soon"
+    pcu = a.get("pcu") if re.fullmatch(r"[0-9A-Za-z]{1,10}", a.get("pcu") or "") else None
+    if g.user["hospcode"] not in ("all", ""):
+        pcu = g.user["hospcode"]                       # ผู้ใช้ รพ.สต. เห็นเฉพาะเขตตัวเอง
+    f = {"f": key, "pcu": pcu, "q": (a.get("q") or "").strip()[:40] or None, "today": today}
+    try:
+        pcu_map = load_village_pcu(cfg.village_csv, cfg.chwpart, cfg.amppart)
+    except PcuMapError:
+        pcu_map = None
+    pregs, visits, appts = _due_data(cfg, today)
+    rows = due.analyze(pregs, visits, appts, today, cfg.due_days)
+    if pcu:
+        rows = [r for r in rows if drill._pcu_ok(r["p"].get("village"), pcu, pcu_map, cfg)]
+    summary = due.summary(rows)                        # นับก่อนกรองด้วยตัวกรองรายการ แต่หลังกรองเขต
+    rows = [r for r in rows if due.FILTERS[key][1](r)]
+    head, table = listing.due_table(rows, cfg, pcu_map, queries.names([r["p"].get("hn") for r in rows]), today)
+    if f["q"]:
+        table = [r for r in table if f["q"].lower() in r["search"].lower()]
+    pcu_names = dict(metrics._pcu_order(pcu_map, cfg)) if pcu_map is not None else {}
+    f["pcu_label"] = pcu_names.get(pcu, pcu) if pcu else None
+    return f, summary, head, table, pcu_names, cfg
+
+
 def _audit_detail(f, n):
     return " ".join(f"{k}={v}" for k, v in (("k", f["k"]), ("d", f"{f['d1']}..{f['d2']}"), ("scope", f["scope"]),
                                             ("pcu", f["pcu"]), ("age", f["age"]), ("nat", f["nat"]), ("only", f["only"]),
@@ -828,6 +868,32 @@ def list_export():
             ("หมายเหตุ", "มีข้อมูลส่วนบุคคลของผู้ป่วย — ใช้เพื่อการดูแล/ติดตามเท่านั้น ห้ามเผยแพร่")]
     buf = listing.workbook(head, rows, meta, by_pcu=by_pcu)
     name = f"anc_{f['k']}_{f['d1']}_{f['d2']}{'_' + f['pcu'] if f['pcu'] else ''}.xlsx"
+    return _no_store(send_file(buf, mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                               as_attachment=True, download_name=name))
+
+
+@app.route("/due")
+@login_required
+def due_page():
+    f, summary, head, rows, pcu_names, cfg = _due_result()
+    audit("view_due", f"f={f['f']} pcu={f['pcu']} q={f['q']} n={len(rows)}")
+    return _no_store(app.make_response(render_template(
+        "due.html", f=f, summary=summary, head=head, rows=rows, pcu_names=pcu_names, filters=due.FILTERS,
+        due_days=cfg.due_days, appt_on=bool(cfg.appt_depcodes), today_label=thai_full_date(f["today"]))))
+
+
+@app.route("/due/export.xlsx")
+@login_required
+def due_export():
+    f, summary, head, rows, _, cfg = _due_result()
+    by_pcu = request.args.get("by_pcu") == "1"
+    audit("export_due", f"f={f['f']} pcu={f['pcu']} q={f['q']} n={len(rows)}" + (" by_pcu" if by_pcu else ""))
+    meta = [("รายชื่อ", f"ใกล้หมดช่วงนัดฝากครรภ์: {due.FILTERS[f['f']][0]}"), ("ณ วันที่", thai_full_date(f["today"])),
+            ("เงื่อนไขใกล้หมดช่วง", f"เหลือ ≤ {cfg.due_days} วัน"), ("รพ.สต.", f["pcu_label"] or "ทั้งหมด"),
+            ("จำนวน", len(rows)), ("ส่งออกโดย", g.user["display"]), ("เวลา", datetime.now().strftime("%Y-%m-%d %H:%M")),
+            ("หมายเหตุ", "มีข้อมูลส่วนบุคคลของผู้ป่วย — ใช้เพื่อการดูแล/ติดตามเท่านั้น ห้ามเผยแพร่")]
+    buf = listing.workbook(head, rows, meta, by_pcu=by_pcu)
+    name = f"anc_due_{f['f']}_{f['today']}{'_' + f['pcu'] if f['pcu'] else ''}.xlsx"
     return _no_store(send_file(buf, mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                                as_attachment=True, download_name=name))
 

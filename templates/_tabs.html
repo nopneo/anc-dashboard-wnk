@@ -1,0 +1,7 @@
+{#- แท็บหลัก: ภาพรวม · ใกล้หมดช่วงนัด (หน้า /due ต้อง login) — ตั้ง active = 'dash' หรือ 'due' ก่อน include -#}
+{% if list_on and not print_mode %}
+<nav class="tabs noprint" aria-label="หน้าหลัก">
+  <a class="tab{{ ' on' if active == 'dash' }}" href="{{ url_for('dashboard') }}"{{ ' aria-current=page' if active == 'dash' }}>📊 ภาพรวม</a>
+  <a class="tab{{ ' on' if active == 'due' }}" href="{{ url_for('due_page') }}"{{ ' aria-current=page' if active == 'due' }}>⏰ ใกล้หมดช่วงนัด</a>
+</nav>
+{% endif %}
