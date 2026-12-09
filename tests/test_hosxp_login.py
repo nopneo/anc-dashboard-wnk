@@ -141,3 +141,18 @@ def test_passkey_mode_still_offers_hosxp_login(client, hosxp, monkeypatch):
     c2 = appmod.app.test_client()
     tok = re.search(r'name="csrf" value="([^"]+)"', c2.get("/login").get_data(as_text=True)).group(1)
     assert c2.post("/login", data={"csrf": tok, "password": "shared-code-77"}).status_code == 302   # passkey ยังใช้ได้
+
+
+def test_login_events_reach_login_notify(client, hosxp, monkeypatch, tmp_path):
+    import login_notify
+    sent = []
+    monkeypatch.setitem(login_notify._cfg, "path", str(tmp_path / "ln.sqlite"))
+    monkeypatch.setattr(login_notify, "_send_async", lambda text, s: sent.append(text))
+    monkeypatch.setattr(login_notify, "_start_ticker", lambda: None)
+    login_notify._set({"enabled": "1", "client_key": "ck", "secret_key": "sk", "fail_n": "3"})
+    for _ in range(3):
+        login(client, password="wrong-pass")
+    hosxp[0]["midwife7"] = (_md5(HPW), "N")
+    login(client, "midwife7", HPW)
+    assert "ใส่รหัสผิด 3 ครั้ง" in sent[0] and "nurse1" in sent[0]
+    assert "เข้าครั้งแรก" in sent[1] and "midwife7" in sent[1]

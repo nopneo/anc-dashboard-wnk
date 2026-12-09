@@ -23,6 +23,7 @@
     </div>
     <div class="right">
       <span class="who">👤 {{ user.display }}</span>
+      {% if login_notify_allowed() %}<a class="btn white" href="{{ url_for('login_notify_page') }}">ตั้งค่าแจ้งเตือน</a>{% endif %}
       <form method="post" action="{{ url_for('logout') }}">
         <input type="hidden" name="csrf" value="{{ csrf_token() }}">
         <button class="btn white" type="submit">ออกจากระบบ</button>
