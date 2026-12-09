@@ -31,6 +31,7 @@ from flask import (Flask, Response, abort, flash, g, redirect, render_template, 
 
 import check
 import db
+import hosxp_auth
 import drill
 import due
 import listing
@@ -437,13 +438,15 @@ def _check_allowed():
 
 @app.context_processor
 def _audit_flags():
-    return {"check_allowed": _check_allowed()}
+    return {"check_allowed": _check_allowed(), "hosxp_on": HOSXP_LOGIN}
 
 
 # ---------------------------------------------------------------- login (หน้ารายชื่อ — แบบ mental_health_dashboard)
 
 #: login ผิดเกินจำนวนนี้ใน LOGIN_WINDOW นาที → ปฏิเสธชั่วคราว (ตามชื่อผู้ใช้ / ตาม IP)
 LOGIN_MAX_USER, LOGIN_MAX_IP, LOGIN_WINDOW = 10, 30, 15
+#: ใน รพ. ใช้รหัส HOSxP ของชื่อเดียวกันได้ (เฉพาะบัญชีที่มีในแอป · ไม่ใช้กับโหมด passkey) · ANC_HOSXP_LOGIN=0 เพื่อปิด
+HOSXP_LOGIN = os.getenv("ANC_HOSXP_LOGIN", "1") == "1"
 
 
 PASSKEY_USER = store.PASSKEY_USER
@@ -552,13 +555,18 @@ def login():
         if by_user >= LOGIN_MAX_USER or by_ip >= LOGIN_MAX_IP:
             flash(f"ใส่รหัสผิดหลายครั้งเกินไป ลองใหม่อีก {LOGIN_WINDOW} นาที")
             return render_template("login.html"), 429
-        u = store.check_login(username, request.form.get("password", ""))
+        pw = request.form.get("password", "")
+        u, via = store.check_login(username, pw), None
+        if u is None and HOSXP_LOGIN and not passkey_mode() and _from_lan():   # รหัส HOSxP (ตรวจสด) · สิทธิ์ตามบัญชีในแอป
+            cand = store.get_user_by_name(username)
+            if cand and hosxp_auth.check(cand["username"], pw, db.fetch_one):
+                u, via = cand, "hosxp"
         if u:
             session.clear()
             session.permanent = True
             session["uid"] = u["id"]
             g.user = u
-            audit("login")
+            audit("login", via)
             return redirect(_safe_next(request.args.get("next") or "") or url_for("dashboard"))
         store.log(username, "login_fail", ip=_client_ip())
         flash("รหัสไม่ถูกต้อง" if passkey_mode() else "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง")
