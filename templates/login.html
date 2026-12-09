@@ -23,6 +23,7 @@
     {% endif %}
     <button class="btn" type="submit">เข้าสู่ระบบ</button>
   </form>
+  {% if hosxp_on and not passkey_mode %}<p class="hint">ใช้รหัสเดียวกับโปรแกรม HOSxP ได้ (ชื่อผู้ใช้ต้องมีในระบบนี้)</p>{% endif %}
   <p class="hint">ทุกการเปิดดูและส่งออกรายชื่อถูกบันทึกไว้ · {{ 'ขอรหัสได้ที่ผู้ดูแลระบบ' if passkey_mode else 'ขอบัญชีผู้ใช้ได้ที่ผู้ดูแลระบบ' }}</p>
   <p><a href="{{ url_for('dashboard') }}">← กลับแดชบอร์ด</a></p>
 </div>
