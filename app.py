@@ -32,6 +32,7 @@ from flask import (Flask, Response, abort, flash, g, redirect, render_template, 
 import check
 import db
 import hosxp_auth
+import login_notify
 import drill
 import due
 import listing
@@ -476,6 +477,14 @@ def _load_user():
     return g.user
 
 
+#: แจ้งเตือนการเข้าระบบเข้ากลุ่ม LINE (MOPH Notify) — ตั้งค่าที่ /notify (ปิดไว้เป็นค่าเริ่มต้น)
+#: เปิดหน้าตั้งค่าได้: ผู้ดูแลของแอป (is_admin) หรือชื่อใน ANC_NOTIFY_ADMINS · เฉพาะเครื่องใน รพ.
+login_notify.init(app, data_dir=store.DATA_DIR, title="ANC Dashboard",
+                  current_user=lambda: (_load_user() or {}).get("username"), from_lan=lambda: _from_lan(),
+                  is_admin=lambda: bool((_load_user() or {}).get("is_admin")), admins=lambda: os.getenv("ANC_NOTIFY_ADMINS", ""),
+                  known_user=lambda n: n == PASSKEY_USER or store.find_user(n) is not None)
+
+
 def _public_view():
     """หน้าตัวเลขรวมที่คนนอก รพ. ดู (ไม่ได้อยู่ใน LAN และไม่ได้ login) → ปัดช่วงเป็นเดือนเต็มและซ่อนช่องอ่อนไหวที่น้อยกว่า 5
     public=1 = บังคับโหมดสาธารณะ (ใช้ตอนส่งออกไฟล์ให้คนนอก เพราะ chromium เรียกหน้าเว็บจาก 127.0.0.1 ซึ่งนับเป็น LAN)"""
@@ -570,8 +579,11 @@ def login():
             session["uid"] = u["id"]
             g.user = u
             audit("login", via)
+            login_notify.record("new" if via == "hosxp_new" else "ok", u["username"], _client_ip(),
+                                via="passkey" if username == PASSKEY_USER else via, admin=bool(u.get("is_admin")))
             return redirect(_safe_next(request.args.get("next") or "") or url_for("dashboard"))
         store.log(username, "login_fail", ip=_client_ip())
+        login_notify.record("fail", username, _client_ip())
         flash("รหัสไม่ถูกต้อง" if username == PASSKEY_USER else "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง")
     return render_template("login.html")
 
