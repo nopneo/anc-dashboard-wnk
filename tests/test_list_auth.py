@@ -90,9 +90,16 @@ def passkey_client(client, monkeypatch):
     return client
 
 
-def test_passkey_login_page_has_no_username_field(passkey_client):
+def test_passkey_login_page_has_no_username_field(passkey_client, monkeypatch):
+    monkeypatch.setattr(appmod, "HOSXP_LOGIN", False)
     html = passkey_client.get("/login").get_data(as_text=True)
     assert 'name="username"' not in html and 'name="password"' in html
+
+
+def test_passkey_form_itself_has_no_username_when_hosxp_form_shown(passkey_client):
+    html = passkey_client.get("/login").get_data(as_text=True)
+    first_form = html.split("</form>")[0]
+    assert 'name="username"' not in first_form and "เข้าสู่ระบบด้วย HOSxP" in html
 
 
 def test_passkey_login_success_and_audited_as_passkey(passkey_client):
