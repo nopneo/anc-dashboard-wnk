@@ -445,7 +445,7 @@ def _audit_flags():
 
 #: login ผิดเกินจำนวนนี้ใน LOGIN_WINDOW นาที → ปฏิเสธชั่วคราว (ตามชื่อผู้ใช้ / ตาม IP)
 LOGIN_MAX_USER, LOGIN_MAX_IP, LOGIN_WINDOW = 10, 30, 15
-#: ใน รพ. ใช้รหัส HOSxP ของชื่อเดียวกันได้ (เฉพาะบัญชีที่มีในแอป · ไม่ใช้กับโหมด passkey) · ANC_HOSXP_LOGIN=0 เพื่อปิด
+#: ใน รพ. ใช้รหัส HOSxP เข้าได้ (ผู้ใช้ HOSxP ที่ยังไม่มีบัญชี → สร้างบัญชีทั่วไปให้ · ใช้คู่กับโหมด passkey ได้) · ANC_HOSXP_LOGIN=0 เพื่อปิด
 HOSXP_LOGIN = os.getenv("ANC_HOSXP_LOGIN", "1") == "1"
 
 
@@ -550,17 +550,20 @@ def login():
     _list_gate()
     if request.method == "POST":
         _check_csrf()
-        username = PASSKEY_USER if passkey_mode() else request.form.get("username", "").strip()[:64]
+        typed = request.form.get("username", "").strip()[:64]
+        username = PASSKEY_USER if passkey_mode() and not typed else typed   # โหมด passkey ยังใช้ชื่อ/รหัส HOSxP ได้
         by_user, by_ip = store.recent_failures(username, _client_ip(), LOGIN_WINDOW)
         if by_user >= LOGIN_MAX_USER or by_ip >= LOGIN_MAX_IP:
             flash(f"ใส่รหัสผิดหลายครั้งเกินไป ลองใหม่อีก {LOGIN_WINDOW} นาที")
             return render_template("login.html"), 429
         pw = request.form.get("password", "")
-        u, via = store.check_login(username, pw), None
-        if u is None and HOSXP_LOGIN and not passkey_mode() and _from_lan():   # รหัส HOSxP (ตรวจสด) · สิทธิ์ตามบัญชีในแอป
-            cand = store.get_user_by_name(username)
-            if cand and hosxp_auth.check(cand["username"], pw, db.fetch_one):
-                u, via = cand, "hosxp"
+        # โหมด passkey: บัญชีรายคนของแอปไม่ใช้ (ตามเดิม) — ชื่อที่พิมพ์มาใช้ได้เฉพาะรหัส HOSxP
+        u, via = (None if passkey_mode() and username != PASSKEY_USER else store.check_login(username, pw)), None
+        if u is None and HOSXP_LOGIN and _from_lan() and username and username != PASSKEY_USER:
+            # รหัส HOSxP (ตรวจสดทุกครั้ง) · มีบัญชีแล้ว = สิทธิ์ตามบัญชี · ยังไม่มี = สร้างบัญชีทั่วไปให้ · ปิดไว้ = ไม่ให้เข้า
+            row = store.find_user(username)
+            if (row is None or row["active"]) and hosxp_auth.check(username, pw, db.fetch_one):
+                u, via = (row, "hosxp") if row else (store.create_hosxp_user(username), "hosxp_new")
         if u:
             session.clear()
             session.permanent = True
@@ -569,7 +572,7 @@ def login():
             audit("login", via)
             return redirect(_safe_next(request.args.get("next") or "") or url_for("dashboard"))
         store.log(username, "login_fail", ip=_client_ip())
-        flash("รหัสไม่ถูกต้อง" if passkey_mode() else "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง")
+        flash("รหัสไม่ถูกต้อง" if username == PASSKEY_USER else "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง")
     return render_template("login.html")
 
 
