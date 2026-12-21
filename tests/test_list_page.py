@@ -170,10 +170,15 @@ def test_labor_due_list_shows_ga_column(client, monkeypatch):
     pregs = [dict(_preg(1, 25, "30250101", labor=None), hn="HN1", lmp=date(2025, 3, 1)),
              dict(_preg(2, 25, "30250101"), hn="HN2", lmp=date(2025, 3, 1))]
     monkeypatch.setattr(queries, "pregnancies", lambda d1, d2, cfg: pregs)
+    asked = []
+    monkeypatch.setattr(queries, "postpartum_visits",
+                        lambda hns: asked.append(list(hns)) or {"HN1": [date(2025, 4, 1), date(2025, 11, 20), date(2025, 12, 5)]})
     appmod._raw._data.clear()
     login(client)
     html = page(client, f"/list?k=labor_due&only=out&{Q}")
     assert html.count('class="row"') == 1 and "HN1" in html and "GA ณ วันสิ้นสุดช่วง" in html
+    assert asked == [["HN1"]]                                   # ถามเฉพาะรายที่ยังไม่ลงวันคลอด
+    assert "มาตรวจหลังคลอดที่ รพ.นี้" in html and "2 ครั้ง" in html   # Z39 ก่อน GA 24 สัปดาห์ (1 เม.ย.) ไม่นับ
 
 
 def test_hct_list_shows_trail_and_change(client, monkeypatch):

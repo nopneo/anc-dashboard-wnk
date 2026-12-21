@@ -35,7 +35,15 @@ def _pcu_name(village, pcu_map, cfg):
 def _extra(key, data, cfg, d2=None):
     """คอลัมน์เพิ่มเฉพาะบางรายชื่อ → [(หัวคอลัมน์, ฟังก์ชันรับครรภ์)]"""
     if key == "labor_due" and d2:
-        return [("GA ณ วันสิ้นสุดช่วง (สัปดาห์)", lambda p: (d2 - p["lmp"]).days // 7)]
+        pp = data.get("pp") or {}
+
+        def visits_here(p):
+            if p.get("labor_date"):
+                return "-"                                  # ลงวันคลอดแล้ว ไม่ต้องตาม
+            ds = [d for d in pp.get(p.get("hn"), []) if d >= p["lmp"] + timedelta(days=24 * 7)]
+            return f"{len(ds)} ครั้ง · ล่าสุด {thai_date(ds[-1])}" if ds else "ไม่พบ"
+        return [("GA ณ วันสิ้นสุดช่วง (สัปดาห์)", lambda p: (d2 - p["lmp"]).days // 7),
+                ("มาตรวจหลังคลอดที่ รพ.นี้ (Dx Z39)", visits_here)]
     if key == "teen_repeat":
         dash = lambda v: "-" if v is None else v
         return [("อายุ ณ วันสิ้นสุดครรภ์", lambda p: dash(p.get("age_labor"))),
