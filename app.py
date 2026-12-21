@@ -805,6 +805,8 @@ def _list_result():
     m = drill.members(f["k"], data, d1, d2, cfg, area, pcu_map, pcu=pcu, age=f["age"], nat=f["nat"])
     if m is None:
         abort(404)
+    if f["k"] == "labor_due":                          # ครรภ์ที่ยังไม่ลงวันคลอด: ดึงวันที่มาตรวจหลังคลอด (Z39) ที่ รพ.นี้มาแสดงด้วย
+        data = dict(data, pp=queries.postpartum_visits([x.get("hn") for x, ok in m["rows"] if not ok]))
     hns = [x.get("hn") for x, _ in m["rows"]]
     head, rows = listing.table(m, data, cfg, pcu_map, queries.names(hns))
     if f["only"]:

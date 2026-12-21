@@ -279,6 +279,23 @@ def postnatal(anc_ids):
     return out
 
 
+POSTPARTUM_VISITS = """
+select distinct hn, vstdate date from ovstdiag where hn in %(hns)s and icd10 like 'Z39%%'
+"""
+
+
+def postpartum_visits(hns):
+    """{hn: [วันที่มารับบริการดูแลหลังคลอด (Dx Z39) ที่ รพ.นี้ เรียงเก่า→ใหม่]} — ใช้ดูรายที่ยังไม่ลงวันคลอดแต่มาตรวจหลังคลอดแล้ว"""
+    out = {}
+    ids = sorted({h for h in hns if h})
+    for i in range(0, len(ids), BATCH):
+        for r in fetch(POSTPARTUM_VISITS, {"hns": tuple(ids[i:i + BATCH])}):
+            d = _date(r.get("date"))
+            if d and r.get("hn"):
+                out.setdefault(str(r["hn"]), []).append(d)
+    return {h: sorted(set(v)) for h, v in out.items()}
+
+
 INFANTS = """
 select i.birth_date, i.birth_weight weight, coalesce(n.dead, 'N') dead, i.infant_dchstts dchstts,
        i.apgar_score_min1 apgar1, i.has_birth_asphyxia asphyxia, i.infant_delivery_type_id delivery_type,
