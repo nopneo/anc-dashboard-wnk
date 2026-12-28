@@ -1,7 +1,7 @@
 {#- ตารางแนวโน้ม 3 ปีงบ (ส่วนย่อยที่หน้าแดชบอร์ดดึงมาแปะ) -#}
 {% macro fmt(v) %}{% if v is none %}—{% elif v is integer %}{{ '{:,}'.format(v) }}{% else %}{{ v }}{% endif %}{% endmacro %}
-{% macro rate(r) %}<span class="{{ 'bad' if r.ok is sameas false }} {{ 'low' if r.low_base }}"
-  title="{{ r.num }}/{{ r.den if r.den is not none else '—' }}{{ ' · ฐานน้อย ตีความระวัง' if r.low_base }}">{{ fmt(r.value) }}{{ '%' if r.value is not none }}</span>{% endmacro %}
+{% macro rate(r, unit) %}<span class="{{ 'bad' if r.ok is sameas false }} {{ 'low' if r.low_base }}"
+  title="{{ r.num }}/{{ r.den if r.den is not none else '—' }}{{ ' · ฐานน้อย ตีความระวัง' if r.low_base }}">{{ fmt(r.value) }}{{ unit if r.value is not none }}</span>{% endmacro %}
 {% if not years %}<div class="err">⚠ ดึงข้อมูลไม่ได้</div>
 {% else %}
 <div class="scroll">
@@ -10,10 +10,10 @@
     <th class="n">เทียบปีก่อน</th></tr>
   {% for k in keys %}
   {% set cur = years[-1].ind[k] %}{% set prev = years[-2].ind[k] %}
-  {% set dv = (cur.value - prev.value) if cur.value is not none and prev.value is not none else none %}
+  {% set dv = (cur.value - prev.value) | round(2) if cur.value is not none and prev.value is not none else none %}
   {% set good = none if dv is none else ((dv < 0) if k in lower_better else (dv > 0)) %}
   <tr><td>{{ labels[k] }}</td>
-    {% for y in years %}<td class="n">{{ rate(y.ind[k]) }}</td>{% endfor %}
+    {% for y in years %}<td class="n">{{ rate(y.ind[k], '' if k == 'new' else '%') }}</td>{% endfor %}
     <td class="n">{% if dv is none %}–{% elif dv == 0 %}={% else %}<b class="{{ 'good' if good else 'bad' }}">{{ '▲' if dv > 0 else '▼' }} {{ fmt(dv | abs) }}{{ '' if k == 'new' else ' จุด' }}</b>{% endif %}</td></tr>
   {% endfor %}
 </table>
